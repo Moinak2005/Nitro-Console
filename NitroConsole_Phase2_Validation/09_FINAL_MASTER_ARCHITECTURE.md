@@ -1,6 +1,6 @@
-# 09 — Final Approved Master Architecture (Nitro Console — Post-Validation)
+# 09 — Architectural Baseline (Nitro Console — v2.1 Pre-Implementation)
 
-**Status:** Phase 2 Validated Specification (Incorporating All Phase 1 Corrections A–F & Feasibility Labels)
+**Status:** Architectural baseline, pending Phase 2.1 integration sign-off and M1–M3 validation. Not yet a frozen production specification.
 **Host Application:** Existing Nitro Console Windows Application (C# / .NET — UI, Library & Console Selector Unchanged)
 **Core Runtime:** Shared Native C++20 `NitroCore` Framework + 8 Independent On-Demand Console Hardware Profiles
 
@@ -26,8 +26,8 @@ flowchart TB
 
     subgraph NITROCORE["NitroCore — Shared Native C++20 Universal Framework (Zero-Singleton ConsoleSession)"]
         MEM["Memory & Bus Primitives\nSharedMemorySection | VirtualAddressSpace | VEH FaultInterceptor | MmioBus | PciBus"]
-        CPU["CPU & JIT Toolkit (Opt-In Layers)\nLinear IR | SSA HIR | LLVM AOT | x64/AVX2 Emitters | CodeCache | ExclusiveMonitorFramework"]
-        GFX["Capability-Based Graphics RHI (Nitro.Gfx)\nVulkan & D3D12 | GfxCapabilities | AsyncPipelineCompiler | ShaderIR/Writer | VertexJit | SoftwareFramePresenter"]
+        CPU["CPU & JIT Toolkit (Opt-In Layers)\nLinear IR | SSA HIR | LLVM AOT | x64 SSE2 baseline + optional AVX2 emitters | HostCpuCapabilities | W^X CodeCache | ExclusiveMonitorFramework"]
+        GFX["Capability-Based Graphics RHI (Nitro.Gfx)\nVulkan & D3D12 | GfxCapabilities::supports_* | AsyncPipelineCompiler | ShaderIR/Writer | VertexJit | SoftwareFramePresenter"]
         TIM["Dual-Pillar Timing & Sync\nCycleEventScheduler | HostWallClock | GpuSyncBarrier | Futex Wait"]
         IO["Audio, Input, State & Media\nWASAPI/XAudio2/Cubeb | XInput/HID/SDL | StateSerializer/Rewind | VfsMountTable | DiscIO/BlockDevice"]
     end
@@ -73,3 +73,33 @@ flowchart TB
    - Execute the **Xbox CPU Spike** (x86 JIT vs. `WHPX`/`MSHV`) and **ROV/Interlock Spike**; build `Nitro.Jit.HIR`, Hybrid UberShaders, `Nitro.GCWii`, `Nitro.Xbox`, and `Nitro.Xbox360`.
 4. **Phase 3D — Asymmetric & ARMv8 64-Bit Profiles (`Nitro.PS3` → `Nitro.Switch`):**
    - Add `LlvmAotCache`, `ExclusiveMonitorFramework` (128B Cell + 64B ARMv8), independent PS3 PPU + 6× SPU pipelines, and Tegra X1 `Nitro.Switch` (4 cores `0..3`, Maxwell GM20B, 39-bit CPU / 40-bit GPU MMU).
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative baseline status
+
+This section supersedes the original “Final Approved” status and the monolithic Phase 3A roadmap above.
+
+### Baseline status
+This document is **Architectural Baseline v2.1 — Pre-Implementation** until the corrected Phase 2.1 decisions are integrated and M1–M3 pass. It is not a frozen production specification. Keep the existing C# UI, library, and console selector unchanged.
+
+### Shared runtime requirements
+- One host-lifetime `ProcessExceptionDispatcher` uses immutable address-range snapshots and a reviewed RCU/epoch or hazard-pointer protocol. `DestroySession` joins workers, quiesces API calls and fault readers, unregisters ranges, and guarantees no profile code can be entered after return.
+- `HostCpuCapabilities` selects scalar/interpreter reference, x86-64 SSE2 baseline, or optional AVX2. FMA3/BMI/other extensions are detected independently. W^X, instruction-cache flush, SMC invalidation, and safe code-page reclamation are mandatory.
+- `Nitro.Gfx` uses `SoftwareFramePresenter` and `GfxCapabilities::supports_*`. Vulkan/D3D12 are queried independently. Only validated semantic fallbacks may be selected; otherwise report unsupported.
+- The C ABI uses fixed-width result/scalar types, explicit calling convention and exports, pack-8 layout, versioned size-prefixed structs, UTF-8 caller-buffered strings, and strict callback/Stop/Destroy lifetime rules.
+
+### M1–M10 implementation gates
+1. **M1 — ABI PoC:** Stub DLL load/export discovery, ABI version negotiation, native/managed struct size+offset checks, struct round-trip, UTF-8/error-buffer behavior, and callback test.
+2. **M2 — DLL lifecycle stress:** At least 100 warmed-up load/create/stop/destroy/unload cycles; handle/thread counts return to baseline, memory has no monotonic leak trend beyond documented runtime tolerance.
+3. **M3 — Session/VEH isolation:** Two simultaneous sessions, race-tested range routing and reclamation, no cross-session dispatch, callbacks after Destroy, or use-after-unload.
+4. **M4 — Memory primitives:** Aliasing, mirror, protection, dirty-tracking, OS-version, fallback, and deterministic-unmap tests.
+5. **M5 — PS1 interpreter:** Named/versioned R3000A/GTE instruction, exception, memory, and timing corpus with expected traces.
+6. **M6 — Software graphics:** Deterministic diagnostic frames through the CPU frame path and existing C# HWND; format, pitch, resize, and DPI tests.
+7. **M7 — Audio/input:** Named audio and input fixtures, defined load/duration, underrun measurements, and reproducible pad events.
+8. **M8 — PS1 boot:** Start with legal homebrew fixtures; any commercial-title test uses user-supplied content and records exact title/build/config. Test pacing, save-state round-trip, and teardown on the named corpus.
+9. **M9 — JIT:** Interpreter parity on the M5 corpus for SSE2 and AVX2. Treat 5x speedup as a target on a named CPU-heavy benchmark, not a universal per-game gate.
+10. **M10 — Hardware RHI:** Per-feature hardware/software accuracy tests; separate swapchain-out-of-date from device-loss; recover or leave a reported safe state without crashing the host.
+
+### Sign-off
+Freeze v2.1 only after all nine documents agree on names, ABI, lifecycle, renderer tiers, and milestone scope, and after M1–M3 pass. Keep Original Xbox WHPX/ MSHV/JIT benchmarking as a later measured decision gate. Do not begin full console hardware implementation before these gates.

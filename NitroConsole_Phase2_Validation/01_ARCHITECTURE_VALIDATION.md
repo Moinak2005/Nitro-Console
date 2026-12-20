@@ -27,15 +27,15 @@
 
 ## 2. Six Mandatory Phase 1 Corrections (A–F)
 
-### Correction A — xemu: `WHPX` vs. `MSHV` Conflation (`UNPROVEN`)
+### Correction A — xemu: WHPX Build-Path and Nitro Feasibility (`UNPROVEN`)
 - **Phase 1 Error:** Repeatedly presented Windows Hypervisor Platform (`WHPX`) as xemu's validated primary Windows backend delivering near-native Xbox performance with minimal overhead.
-- **Verified Source Reality (`repos/xemu/accel/meson.build`):** xemu's `accel/` build includes `tcg`, `hvf`, `kvm`, `xen`, `stubs`, and **`mshv`**—there is **no `accel/whpx/` directory** (only legacy QEMU `target/i386/whpx` target hooks).
-- **Phase 2 Resolution:** Reclassify Windows `WHPX` for `Nitro.Xbox` as **`UNPROVEN` / `NEW_IMPLEMENTATION`**. Require a formal comparison and experimental spike evaluating **x86 Interpreter vs. x86 Dynamic Recompiler vs. Hardware Virtualization (`WHPX`/`MSHV`)** against Xbox's Ring-0 execution model, MMIO/PIO trap frequency, 64 MB UMA dirty-page tracking, and reset-vector real-mode transitions.
+- **Verified Source Reality:** The pinned xemu commit has a conditional QEMU WHPX implementation under `target/i386/whpx/` (`whpx-all.c`, `whpx-accel-ops.c`, and its Meson rules). `accel/meson.build` also includes `mshv`, but that file is not the complete location for architecture-specific accelerator backends. WHPX is enabled only when the Windows x86-64 configuration and required headers are available. This proves upstream implementation presence, not Nitro compatibility or performance.
+- **Phase 2 Resolution:** Keep WHPX as a real candidate, not a presumed solution. Require a formal comparison of x86 Interpreter, x86 Dynamic Recompiler, WHPX, and MSHV against Xbox's Ring-0 execution model, MMIO/PIO trap frequency, UMA dirty-page tracking, reset-vector behavior, host prerequisites, deterministic debugging, and measured frame time.
 
 ### Correction B — Lichii: Switch 1 vs. Switch 2 Hardware Separation (`VERIFIED` Correction)
 - **Phase 1 Error:** Treated Lichii's 6-core CPU setup and `macro_turing_jit.h` as part of standard Nintendo Switch 1 (Tegra X1) emulation.
 - **Verified Source Reality:**
-  - `src/core/hardware_properties.h` explicitly documents: *"Switch 1 applications get cores 0..3. Switch 2 applications ask for 0..5... so emulate six."*
+  - `src/core/hardware_properties.h` sets `NUM_CPU_CORES = 6` for the emulated setup and comments that Switch 1 applications use cores `0..3` while Switch 2 applications may request `0..5`. Do not describe the global constant as a four-core build.
   - `src/video_core/macro_turing_jit.h` explicitly documents: *"x86-64 code for the TU104/GA10x MME"* (Switch 2 / Turing-Ampere architecture, **not** Switch 1 Tegra X1 Maxwell).
 - **Phase 2 Resolution:** Split strictly into:
   - **`Nitro.Switch`** — Original Tegra X1 hardware (4 Cortex-A57 cores `0..3`, Maxwell GM20B GPU, 4 GB LPDDR4).
@@ -82,11 +82,11 @@
 | Single monolithic 7-mode `VirtualMemoryArena` class | `NOT_RECOMMENDED` | Replaced by composable `Nitro.Memory` primitives + console-owned memory maps |
 | Single universal JIT pipeline across all 8 console CPUs | `NOT_RECOMMENDED` | Replaced by independent CPU frontends + optional shared IR/backend toolkit |
 | Single rigid 128-byte `ReservationTable` across PPC/Cell/ARM64 | `NOT_RECOMMENDED` | Replaced by configurable `ExclusiveMonitorFramework` |
-| Windows `WHPX` as drop-in near-native backend for Original Xbox | `UNPROVEN` | Not validated in xemu's `accel/meson.build` (`mshv` present); requires prototype spike |
+| Windows `WHPX` as drop-in near-native backend for Original Xbox | `UNPROVEN` | xemu has a conditional WHPX implementation under `target/i386/whpx`; Nitro integration, guest-device exits, determinism, and performance still require a prototype spike |
 | Independent PS3 PPU (AOT/LLVM) + 6× SPU (fast JIT + LS) pipelines | `ADAPTABLE` | Verified in RPCS3 (`PPUTranslator` vs. `SPULLVMRecompiler`/`SPUASMJITRecompiler`) |
 | Capability-based `Nitro.Gfx` RHI (Vulkan/D3D12) + per-console GPU semantics & SW fallback | `NEW_IMPLEMENTATION` | Clean architectural synthesis; must be built and validated incrementally |
 | Direct binary SPIR-V/DXBC + ROV EDRAM for Xbox 360 | `VERIFIED` (in Xenia) / `ADAPTABLE` (to Nitro) | Verified in Xenia (`dxbc_shader_translator*`, `spirv_shader_translator*`), gated on host ROV support |
-| Separate `Nitro.Switch` (Tegra X1) vs. experimental `Nitro.Switch2` | `VERIFIED` | Directly confirmed in Lichii `hardware_properties.h` and `macro_turing_jit.h` |
+| Separate `Nitro.Switch` (Tegra X1) vs. experimental `Nitro.Switch2` | `SOURCE-SUPPORTED / NITRO-UNVALIDATED` | Lichii source comments distinguish title core usage and identifies TU104/GA10x MME; confirm hardware interpretation separately |
 
 ---
 
@@ -97,3 +97,25 @@ All unverified low-level hardware details documented in Phase 1 `13_RESEARCH_GAP
 - PS3: PPU TOC/self-modifying code, SPU `frest`/`frsqest` precision, RSX FP16/ZCULL quirks, cooperative save-state thread barriers.
 - PSP/GC/Wii: VFPU trig/NaN quirks, GE `ABSDIFF`/reinterpreted VRAM, TEV 10-bit fixed-point wrap, Macronix DSP 40-bit saturation, full PowerPC MMU.
 - Xbox/Xbox 360/Switch: WHPX reset-vector big-real-mode transitions, NV2A Kelvin/combiner clamping, DSP56300 DMA timing, Xenos 7e3 ROV math & `MemExport`, Maxwell SASS control words & GOB tiling.
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative corrections
+
+This section supersedes conflicting earlier statements in this report.
+
+### Evidence status and source claims
+Use these statuses in the evidence matrix:
+- `SOURCE_SYMBOLS_VERIFIED`: exact file and symbol found at the pinned upstream commit.
+- `CLAIM_NARROWED`: symbol exists, but the original description overstated what it proves.
+- `NITRO_VALIDATION_PENDING`: Nitro's own implementation and tests have not passed.
+- `NITRO_SPIKE_REQUIRED`: a candidate requires a Nitro-specific experiment or benchmark.
+- `HARDWARE_CROSS_CHECK_REQUIRED`: emulator-source comments are not sufficient as primary hardware documentation.
+
+Upstream symbol verification is not proof of Nitro implementation, cycle accuracy, correctness, legal reuse, or performance. The evidence matrix has seven displayed columns: Decision/Claim plus six traceability fields.
+
+### Corrected xemu / WHPX finding
+The pinned xemu commit `fdffc507c77e8bb41431798aef0e628ce23bfa1f` has a real, conditional QEMU WHPX backend under `target/i386/whpx/`, including `whpx-all.c` and build rules. `accel/meson.build` also includes MSHV but is not the complete location of architecture-specific accelerator implementations. WHPX is a real candidate, while Nitro integration, device exit behavior, determinism, host prerequisites, and performance remain unproven.
+
+### Corrected Lichii core-count interpretation
+The cited Lichii `hardware_properties.h` defines `NUM_CPU_CORES = 6` for its emulation setup and comments that Switch 1 titles use guest cores 0–3 while Switch 2 titles may request 0–5. Keep `Nitro.Switch` (Tegra X1) and experimental `Nitro.Switch2` separate. Do not describe the global constant as proof that the source is a four-core build.

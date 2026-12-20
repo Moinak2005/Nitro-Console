@@ -9,7 +9,7 @@
 ### What `Nitro.Memory` Provides (`NEW_IMPLEMENTATION`)
 1. **`SharedMemorySection`:** Wraps Windows `CreateFileMapping` / `VirtualAlloc2` / `MapViewOfFile3` to allocate physical backing RAM and map arbitrary aliased views at specified offsets and page protections.
 2. **`VirtualAddressSpace`:** Reserves contiguous 64-bit host virtual placeholders (1 GB, 4 GB, or 512 GB sparse) and maps/unmaps `SharedMemorySection` slices cleanly on demand.
-3. **`FaultInterceptor` (Windows VEH):** Registers the active `ConsoleSession`'s fault callback on session start and unregisters it on session stop—enabling MMIO trapping, fastmem backpatching, or GPU write-watch dirty-page notification without coupling `Nitro.Memory` to any console's registers.
+3. **`FaultInterceptor` (Windows VEH):** Uses the host-lifetime `ProcessExceptionDispatcher`. Profile DLLs do not call `AddVectoredExceptionHandler` or `RemoveVectoredExceptionHandler`. Session ranges are published through immutable snapshots; reader lifetime is protected by a reviewed RCU/epoch or hazard-pointer protocol. Unregistration prevents new dispatch, waits for all readers that may hold the old snapshot to quiesce, then releases callback contexts before profile unload.
 4. **`MmioBus` & `PciBus` / `PortIoBus` Helpers:** Templated 8/16/32/64-bit register dispatch tables and generic PCI config-space (`0xCF8`/`0xCFC`) / DMA descriptor utilities.
 
 ### What Each Console Profile Owns Independently
@@ -31,4 +31,18 @@ Every console profile constructs its **own** `MemoryMap` class using the primiti
 ## 2. Endianness & Host Memory Safety Rules
 
 - **Typed Endian Wrappers (`Nitro.Kernel::Endian`):** Provide zero-cost `be_t<T>` (PS3, GC/Wii, Xbox 360) and `le_t<T>` (PS1, PS2, PSP, Xbox, Switch) templates so guest struct reads/writes are self-documenting and immune to silent byte-order bugs.
-- **Deterministic Teardown:** Every `SharedMemorySection` and `VirtualAddressSpace` uses RAII destructors owned by `ConsoleSession`—ensuring even a 512 GB sparse Switch reservation is 100% unmapped before `FreeLibrary()` runs.
+- **Deterministic Teardown:** Every `SharedMemorySection` and `VirtualAddressSpace` uses RAII destructors owned by `ConsoleSession`. Document minimum Windows versions for `VirtualAlloc2`/`MapViewOfFile3`; provide a tested fallback or a clear unsupported result. A large sparse reservation must be validated on supported Windows builds and fully released before `FreeLibrary()`.
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative corrections
+
+This section supersedes the earlier per-session VEH registration description.
+
+### Process-wide fault routing and teardown
+`FaultInterceptor` is a client of the host-owned process-wide `ProcessExceptionDispatcher`; it does not install a separate VEH handler per profile. The dispatcher publishes immutable address-range snapshots. Reader lifetime is protected by a reviewed RCU/epoch or hazard-pointer protocol. Registration/unregistration is serialized on the writer side; a published replacement excludes retiring ranges, and the old snapshot plus callback contexts are reclaimed only after all possible readers have quiesced.
+
+`DestroySession` must stop/join all profile worker threads, prevent new exported calls, wait for outstanding native calls/fault readers, unregister ranges, and prove that no callback or instruction pointer can enter profile code before DLL unload. The handler hot path must be bounded and avoid allocation, blocking locks, managed callbacks, and I/O.
+
+### Windows memory API support
+Document minimum supported Windows versions for `VirtualAlloc2` and `MapViewOfFile3`. Provide a tested fallback using supported primitives where feasible, or report a clear unsupported capability. Validate large sparse virtual reservations on each supported Windows configuration rather than assuming that a 512 GB reservation always succeeds.

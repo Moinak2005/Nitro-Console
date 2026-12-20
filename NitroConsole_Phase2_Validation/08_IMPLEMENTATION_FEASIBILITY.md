@@ -16,7 +16,7 @@
 | `Nitro.Jit.IR` (Linear IR + `BlockShadow`) for PS1/PS2/PSP | `NEW_IMPLEMENTATION` | Medium risk; well-understood compiler engineering |
 | `Nitro.Jit.HIR` (13-Pass SSA) for GC/Wii, Xbox 360, Switch | `NEW_IMPLEMENTATION` | High effort; start with interpreter parity + incremental passes |
 | Configurable `ExclusiveMonitorFramework` (Cell / Xenon / ARMv8) | `NEW_IMPLEMENTATION` | Medium–High risk; requires multi-core stress testing per arch |
-| `Nitro.Xbox` CPU Backend (`WHPX`/`MSHV` vs. x86-32 JIT) | **`UNPROVEN`** | **Requires Phase 2 Spike** before architecture commitment |
+| `Nitro.Xbox` CPU Backend (interpreter / x86-32 JIT / WHPX / MSHV) | **`UNPROVEN`** | xemu's pinned commit includes a conditional WHPX backend under `target/i386/whpx`; Nitro integration and comparative performance require a Phase 2 spike |
 | `Nitro.PS2` Dedicated `microVU` JIT + GS Software/HW Parity | `NEW_IMPLEMENTATION` | High complexity; non-IEEE floats & GS alpha/DATE quirks |
 | `Nitro.PS3` Dual PPU (LLVM AOT) + 6× SPU (Fast JIT + MFC) Sync | `ADAPTABLE` / `UNPROVEN` | Very high complexity; save-state barriers & RSX sync are hard |
 | `Nitro.Xbox360` Direct DXBC/SPIR-V + 10 MB EDRAM ROV | `ADAPTABLE` / `UNPROVEN` | High complexity; 7e3 float math & non-ROV fallback require testing |
@@ -45,3 +45,20 @@ Clean-room engineering is a strong baseline policy, **not a substitute for forma
 | **Layer 3 — Third-Party Dependencies & Submodules** | Audit pinned commits of every library Nitro links (`Xbyak`, `AsmJit`, `LLVM`, `Dynarmic` `0BSD`, `VMA`, `DirectX-Headers`, `SPIRV-Tools`, `cubeb`, `libopus`, `libchdr`, `zstd`). Keep LGPL libraries (e.g., `FFmpeg` if ever used) strictly dynamically linked with LGPL compliance, or use native Windows Media Foundation instead. |
 | **Layer 4 — Firmware, Keys & Copyrighted Assets** | Zero bundled BIOS ROMs, `PS3UPDAT.PUP`, GameCube IPL, Wii NAND, Xbox MCPX/BIOS, Switch `prod.keys`/firmware, or copyrighted game assets. User-supplied paths only; no active DRM circumvention. |
 | **Layer 5 — Distribution & Linking Arrangements** | Confirm final Windows installer packaging, static vs. dynamic DLL linking, third-party `THIRD_PARTY_NOTICES.txt` attribution files, and formal legal counsel sign-off prior to commercial or public release. |
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative feasibility corrections
+
+This section supersedes earlier claims that infer absence of WHPX from the `accel/` directory alone.
+
+### Original Xbox execution
+The pinned xemu commit contains a conditional QEMU WHPX backend under `target/i386/whpx/`, with Windows/x86-64 and required-header build gates. Its presence makes WHPX a legitimate candidate. It does not prove that Nitro's Xbox device model, reset behavior, MMIO/PIO exits, save-state model, determinism, or performance are compatible. Keep the comparison spike mandatory: interpreter for initial bring-up, then WHPX vs. MSHV vs. custom x86 JIT under common workloads.
+
+### Additional engineering gates
+- **VEH lifetime spike:** deterministic reader/unregister/reclamation race, two concurrent sessions, profile unload stress, and no callback after Destroy.
+- **Host ISA spike:** mocked CPUID/XCR0 dispatch tests, SSE2 baseline, optional AVX2 and independent FMA/BMI flags, floating-point parity and concurrent JIT invalidation.
+- **RHI fallback spike:** per-console ordered-blend/depth/feedback tests, software reference images, driver workarounds, swapchain recreation versus device-loss recovery.
+
+### Source and licensing status
+A pinned xemu NV2A internal header (`hw/xbox/nv2a/nv2a_int.h`) carries an LGPL-2.1-or-later notice. Continue the per-file and dependency audit; do not infer file licensing solely from a repository-level label. Source-symbol verification is not legal clearance and does not mean Nitro has implemented the feature.

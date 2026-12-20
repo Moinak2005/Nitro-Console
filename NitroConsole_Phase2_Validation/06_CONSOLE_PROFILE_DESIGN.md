@@ -28,8 +28,8 @@
 - **NitroCore Services Used:** `CycleEventScheduler`, `Nitro.Jit.IR` + `BlockShadow`, `Nitro.Memory` (4 GB flat), `Nitro.Gfx` (Vulkan/D3D12 + `SoftwareFramePresenter`), `Nitro.Audio`, `Nitro.State` (Rewind), `DiscIO` (`CUE`/`BIN`/`CHD`).
 
 ### 2. `Nitro.PS2` (`NitroCore.PS2.dll`)
-- **Hardware Owned:** Emotion Engine R5900 (294.912 MHz, 128-bit MMI, non-IEEE FPU), dedicated **microVU** JIT (`VU0`/`VU1` + MTVU), Graphics Synthesizer 4 MB eDRAM (+ MTGS + AVX2 Software GS), IOP (36.864 MHz R3000A + 48-voice SPU2), 10-channel DMAC, VIF/GIF/IPU/SIF.
-- **NitroCore Services Used:** `CycleEventScheduler` (8:1 EE:IOP), `Nitro.Jit.IR`, `SpscRingBuffer`, `Nitro.Memory` (4 GB EE + 2 MB IOP), `Nitro.Gfx` (ROV/interlock + `SoftwareFramePresenter`), `Nitro.Audio`, `DiscIO` (`ISO`/`CHD`).
+- **Hardware Owned:** Emotion Engine R5900 (294.912 MHz, 128-bit MMI, non-IEEE FPU), dedicated **microVU** JIT (`VU0`/`VU1` + MTVU), Graphics Synthesizer 4 MB eDRAM (+ MTGS + runtime-dispatched AVX2/SSE2 Software GS with scalar reference fallback), IOP (36.864 MHz R3000A + 48-voice SPU2), 10-channel DMAC, VIF/GIF/IPU/SIF.
+- **NitroCore Services Used:** `CycleEventScheduler` (8:1 EE:IOP), `Nitro.Jit.IR`, `SpscRingBuffer`, `Nitro.Memory` (4 GB EE + 2 MB IOP), `Nitro.Gfx` (capability-gated ROV/interlock paths with validated multi-pass or software fallback + `SoftwareFramePresenter`), `Nitro.Audio`, `DiscIO` (`ISO`/`CHD`).
 
 ### 3. `Nitro.PS3` (`NitroCore.PS3.dll`)
 - **Hardware Owned:** **Two separate CPU pipelines**: (a) Cell PPU (PPC64 + VMX → LLVM AOT disk cache / interpreter), (b) 6× Cell SPUs (128×128-bit SIMD + 256 KB LS → fast x64 JIT + cached LLVM blocks) + MFC DMA/mailboxes; RSX NV47 FIFO/flattener/VP/FP/ZCULL; HLE Lv2 Kernel (1024 syscalls) + hybrid LLE `.sprx`; `cellAudio` 256-sample mixer.
@@ -57,3 +57,15 @@
 
 ### Separate Future Profile: `Nitro.Switch2` (Experimental — Out of Initial Scope)
 - Explicitly quarantined from `Nitro.Switch`: 6+ CPU core topology (`cores 0..5`), Turing/Ampere-derived MME (`TU104/GA10x`), and Switch 2 OS/memory extensions remain a separate future research track and must **never** leak into `Nitro.Switch`.
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative corrections
+
+This section supersedes any fixed AVX2 assumption in profile-specific software renderers.
+
+### Host CPU fallback
+The PS2 software GS and any other SIMD-optimized software renderer must use runtime dispatch: AVX2 only when CPU and OS state support it, SSE2 as the x86-64 baseline, and a scalar/reference path. A profile must not require FMA3 merely because AVX2 is available. Define guest-visible floating-point behavior and test optimized paths against the reference renderer.
+
+### Switch source interpretation
+`Nitro.Switch` remains the Switch 1 Tegra X1 profile with its guest application core topology represented as cores 0–3. The cited Lichii source has a six-core emulation setup (`NUM_CPU_CORES = 6`) because it also handles Switch 2 titles; its comments distinguish Switch 1 title usage from Switch 2 usage. This source detail does not merge Switch 2 hardware into the Switch 1 profile. Keep `Nitro.Switch2` quarantined and deferred.

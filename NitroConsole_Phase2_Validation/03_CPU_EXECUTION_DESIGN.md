@@ -24,7 +24,7 @@ Nitro CPU Execution Framework
 │   └── Direct / Specialized Paths: Dedicated microVU JIT (PS2), DSP JITs (GC/Wii, Xbox), Reference Interpreters
 │
 └── Layer 3: Shared Host Execution Infrastructure (Shared in NitroCore)
-    ├── x86-64 / AVX2 / FMA3 Emitter Utilities (Xbyak / AsmJit)
+    ├── HostCpuCapabilities + x86-64 SSE2 baseline emitter; optional AVX2 and independently gated FMA3/BMI extensions (Xbyak / AsmJit)
     ├── Executable CodeCache Manager (W^X allocation, invalidation, patch sites)
     └── Configurable ExclusiveMonitorFramework (Architecture-specific LL/SC & atomic semantics)
 ```
@@ -52,7 +52,7 @@ Nitro CPU Execution Framework
 
 ## 3. Original Xbox CPU Evaluation: Interpreter vs. x86 JIT vs. Virtualization (`UNPROVEN`)
 
-Because xemu's `accel/meson.build` builds `mshv` (not a dedicated `accel/whpx/` directory), Nitro Console must evaluate all three x86 execution options before committing:
+The pinned xemu commit contains a conditional WHPX backend under `target/i386/whpx/` as well as MSHV support. Nitro Console must evaluate the interpreter, custom x86 JIT, WHPX, and MSHV independently before committing:
 
 | Approach | Advantages | Technical Risks & Costs | Feasibility |
 | :--- | :--- | :--- | :--- |
@@ -60,7 +60,7 @@ Because xemu's `accel/meson.build` builds `mshv` (not a dedicated `accel/whpx/` 
 | **2. Custom x86-32 → x86-64 JIT** (`Nitro.Jit.IR` / `HIR`) | Works on **every** Windows PC (even with Hyper-V/VT-x disabled), deterministic MMIO/UMA dirty-page interception without VM-exit overhead, clean save-states | High engineering effort: x87 80-bit FPU precision, x86 EFLAGS parity, segmented/protected-mode transitions, self-modifying code | `NEW_IMPLEMENTATION` / `UNPROVEN` |
 | **3. Windows Virtualization (`WHPX` / `MSHV`)** | Native silicon execution of x86 + x87 + SSE + paging; minimal CPU code complexity | Requires Hyper-V/WHPX enabled by user; VM-exit latency on high-frequency MMIO/PIO traps (`PFIFO`, `SMBus`, `PIT`); big-real-mode `0xFFFFFFF0` reset quirks; harder deterministic debugging | `UNPROVEN` (Must benchmark first) |
 
-**Decision Gate:** Build the **x86 Interpreter** first for Cromwell/hardware bring-up, then run a 2-week **Phase 2 Spike** measuring VM-exit frequency and frame times under `WHPX` vs. a prototype x86-32 JIT before selecting the production default for `Nitro.Xbox`.
+**Decision Gate:** Build the **x86 Interpreter** first for Cromwell/hardware bring-up. Then benchmark WHPX, MSHV, and a prototype x86-32 JIT using the same guest workload, device model, VM-exit/MMIO/PIO counters, correctness tests, determinism checks, host prerequisites, and frame-time measurements before selecting the production default for `Nitro.Xbox`.
 
 ---
 
@@ -74,3 +74,25 @@ To respect architectural differences across multicore consoles, `Nitro.Sync` pro
 | **Xbox 360 (Xenon 6 SMT)** | **128 Bytes** (or 4/8B exact CAS) | `lwarx`/`stwcx.`, `ldarx`/`stdcx.` across 6 host threads | Direct x86-64 `LOCK CMPXCHG` / `LOCK CMPXCHG16B` with ABA protection where needed |
 | **GameCube / Wii (Gekko/Broadway)** | **32 Bytes** (single-core) | `lwarx`/`stwcx.` reservation cleared on context switch / interrupt | Lightweight per-CPU reservation address/value pair (zero cross-thread atomics needed!) |
 | **Switch (ARMv8-A 4 Cores)** | **64 Bytes** (ERG, 8–2048B arch spec) | `LDXR`/`STXR`/`LDAXR`/`STLXR`/`CLREX`; pair-exclusive (`LDXP`/`STXP`) | Per-core exclusive-monitor table + `LOCK CMPXCHG16B` matching ARMv8 exclusive semantics |
+
+---
+
+## Phase 2.1 Integration — v2.1 authoritative corrections
+
+This section supersedes conflicting host-ISA, Xbox-backend, and code-cache statements earlier in this document.
+
+### HostCpuCapabilities and execution levels
+Use three execution levels:
+1. **Reference:** scalar C++ and guest interpreter.
+2. **Baseline native:** x86-64 SSE2, without AVX/FMA/BMI assumptions.
+3. **Optimized native:** AVX2 where CPU and OS support are both confirmed.
+
+FMA3, BMI1, BMI2, POPCNT, MOVBE, SSSE3, and SSE4.x are independent feature flags. Query the maximum CPUID leaf before reading feature leaves. Execute XGETBV only after OSXSAVE is confirmed. AVX/AVX2 requires the relevant CPU feature bits and XCR0 XMM/YMM state; FMA3 must be checked independently.
+
+FMA contraction can change guest-visible floating-point rounding. Define precision, rounding, NaN, denormal, and saturation behavior per guest CPU. Compare interpreter and JIT state on a named deterministic corpus; require exact parity where the guest semantics require it. Do not promise blanket bit-identical floating-point output across all host paths.
+
+### W^X code-cache rules
+Emit into writable, non-executable pages; transition to executable/read-only before running; flush the instruction cache after emission or patching. Invalidate blocks with generation/epoch tracking, unlink jump-table references safely, and reclaim pages only after no execution thread can still be inside them. Dual-mapped RW/RX memory is an optional optimization requiring separate security/mitigation review, not the default strict W^X policy.
+
+### Original Xbox backend correction
+The pinned xemu source contains a conditional WHPX implementation under `target/i386/whpx/`, in addition to MSHV. WHPX is therefore a real candidate, not an absent upstream backend. Keep the interpreter as bring-up/reference, then compare WHPX, MSHV, and a custom x86-32-to-x86-64 JIT using common guest workloads, correctness, MMIO/PIO exit counts, determinism, host prerequisites, and frame-time measurements. The spike decides Nitro feasibility; source presence alone does not.
